@@ -121,7 +121,11 @@ class MenuController: NSObject, NSMenuDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
 
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        if #available(macOS 14, *) {
+            NSApplication.shared.activate()
+        } else {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let ext = url.pathExtension.lowercased()
@@ -197,7 +201,11 @@ class MenuController: NSObject, NSMenuDelegate {
             let a = NSAlert()
             a.messageText = msg
             a.addButton(withTitle: "OK")
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            if #available(macOS 14, *) {
+                NSApplication.shared.activate()
+            } else {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            }
             a.runModal()
         }
     }

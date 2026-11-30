@@ -12,7 +12,11 @@ class LogViewer: NSObject, NSWindowDelegate {
         if window == nil { buildWindow() }
         loadLog()
         window?.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        if #available(macOS 14, *) {
+            NSApplication.shared.activate()
+        } else {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
         startAutoRefresh()
     }
 
@@ -84,5 +88,6 @@ class LogViewer: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
+        window = nil
     }
 }
