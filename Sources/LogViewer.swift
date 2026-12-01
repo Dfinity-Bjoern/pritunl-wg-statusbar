@@ -88,6 +88,8 @@ class LogViewer: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
-        window = nil
+        // Do NOT nil `window` here: releasing an NSWindow inside its own close callback
+        // while AppKit still holds autorelease references to it causes a pool-drain crash.
+        // The existing window is reused on the next show() call.
     }
 }
