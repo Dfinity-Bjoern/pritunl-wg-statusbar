@@ -1,13 +1,14 @@
 import AppKit
 
 enum StatusIcon {
-    static func image(for state: ConnectionState) -> NSImage {
+    // alpha is only applied to the .connecting state (for the pulsing animation).
+    static func image(for state: ConnectionState, alpha: CGFloat = 1.0) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
             let color: NSColor
             switch state {
             case .connected:    color = NSColor(red: 0.20, green: 0.78, blue: 0.35, alpha: 1)
-            case .connecting:   color = NSColor(red: 1.00, green: 0.75, blue: 0.00, alpha: 1)
+            case .connecting:   color = NSColor(red: 1.00, green: 0.75, blue: 0.00, alpha: alpha)
             case .disconnected: color = NSColor(red: 0.85, green: 0.20, blue: 0.20, alpha: 1)
             case .error:        color = NSColor(red: 0.85, green: 0.20, blue: 0.20, alpha: 1)
             }

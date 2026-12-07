@@ -10,10 +10,16 @@ class MenuController: NSObject, NSMenuDelegate {
 
     // Menu items we update dynamically
     private let headerItem       = NSMenuItem()
+    private let stepsItem        = NSMenuItem()   // connecting-phase steps visualization
     private let toggleItem       = NSMenuItem()
     private let statsItem        = NSMenuItem()
     private let passwordlessItem = NSMenuItem()
     private let loginItem        = NSMenuItem()
+
+    // Connecting animation state
+    private var connectingPhase      = false
+    private var connectingTimer: Timer?
+    private var connectingStartTime: Date?
 
     init(statusItem: NSStatusItem, statusManager: StatusManager, vpnController: VPNController) {
         self.statusItem = statusItem
@@ -29,6 +35,10 @@ class MenuController: NSObject, NSMenuDelegate {
         headerItem.isEnabled = false
         headerItem.attributedTitle = styledHeader("Disconnected")
         menu.addItem(headerItem)
+
+        stepsItem.isEnabled = false
+        stepsItem.isHidden = true
+        menu.addItem(stepsItem)
 
         menu.addItem(.separator())
 
@@ -66,42 +76,141 @@ class MenuController: NSObject, NSMenuDelegate {
     }
 
     func update(status: VPNStatus) {
-        statusItem.button?.image = StatusIcon.image(for: status.state)
-
         switch status.state {
         case .connected:
+            stopConnectingAnimation()
+            statusItem.button?.image = StatusIcon.image(for: .connected)
             let uptime = status.uptimeString.map { " · \($0)" } ?? ""
             let addr = status.address.map { " · \($0)" } ?? ""
             headerItem.attributedTitle = styledHeader("Connected\(uptime)\(addr)")
             toggleItem.title = "Disconnect"
             statsItem.isHidden = false
+            stepsItem.isHidden = true
             if let kp = status.lastKeepalive {
                 let ago = Int(-kp.timeIntervalSinceNow)
                 statsItem.title = "  Last ping: \(ago)s ago"
             }
 
         case .connecting:
-            headerItem.attributedTitle = styledHeader("Connecting…")
+            if connectingStartTime == nil { connectingStartTime = Date() }
+            statusItem.button?.image = StatusIcon.image(for: .connecting)
+            let serverShort = status.server.components(separatedBy: ".").first.flatMap { $0.isEmpty ? nil : $0 }
+            let serverSuffix = serverShort.map { " to \($0)" } ?? ""
+            headerItem.attributedTitle = styledHeader("Connecting\(serverSuffix)…")
             toggleItem.title = "Disconnect"
             statsItem.isHidden = true
+            stepsItem.isHidden = false
+            updateConnectingSteps(isRetrying: status.rawState == "retrying")
+            if connectingTimer == nil { startConnectingAnimation() }
 
         case .disconnected:
+            stopConnectingAnimation()
+            statusItem.button?.image = StatusIcon.image(for: .disconnected)
             headerItem.attributedTitle = styledHeader("Disconnected")
             toggleItem.title = "Connect"
             statsItem.isHidden = true
+            stepsItem.isHidden = true
 
         case .error:
+            stopConnectingAnimation()
+            statusItem.button?.image = StatusIcon.image(for: .error)
             let msg = status.errorMsg ?? "Error"
             headerItem.attributedTitle = styledHeader("Error: \(msg)")
             toggleItem.title = "Reconnect"
             statsItem.isHidden = true
+            stepsItem.isHidden = true
         }
 
         if !status.server.isEmpty {
-            let tooltip = "Pritunl WG · \(status.server)"
-            statusItem.button?.toolTip = tooltip
+            statusItem.button?.toolTip = "Pritunl WG · \(status.server)"
         }
     }
+
+    // MARK: - Connecting animation
+
+    private func startConnectingAnimation() {
+        connectingPhase = false
+        connectingTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.connectingPhase.toggle()
+            let alpha: CGFloat = self.connectingPhase ? 1.0 : 0.35
+            self.statusItem.button?.image = StatusIcon.image(for: .connecting, alpha: alpha)
+            self.updateConnectingSteps(isRetrying: self.statusManager.status.rawState == "retrying")
+        }
+    }
+
+    private func stopConnectingAnimation() {
+        connectingTimer?.invalidate()
+        connectingTimer = nil
+        connectingPhase = false
+        connectingStartTime = nil
+    }
+
+    private func updateConnectingSteps(isRetrying: Bool) {
+        let elapsed = connectingStartTime.map { -$0.timeIntervalSinceNow } ?? 0
+
+        // Steps and the elapsed-time threshold at which we advance to that step.
+        let steps: [(label: String, after: TimeInterval)] = [
+            ("Contacting server",      0),
+            ("Negotiating keys",       8),
+            ("Bringing up interface", 20),
+        ]
+
+        var currentStep = 0
+        for (i, step) in steps.enumerated() where elapsed >= step.after {
+            currentStep = i
+        }
+
+        let secs = Int(elapsed)
+        let elapsedStr = secs < 60 ? "\(secs)s" : "\(secs / 60)m \(secs % 60)s"
+
+        let smallFont    = NSFont.systemFont(ofSize: 11, weight: .regular)
+        let activeFont   = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let dimColor     = NSColor.tertiaryLabelColor
+        let activeColor  = NSColor.secondaryLabelColor
+        let doneColor    = NSColor.systemGreen.withAlphaComponent(0.65)
+        let retryColor   = NSColor.systemOrange
+
+        let result = NSMutableAttributedString()
+
+        for (i, step) in steps.enumerated() {
+            if i > 0 {
+                result.append(NSAttributedString(string: "\n",
+                    attributes: [.font: smallFont, .foregroundColor: dimColor]))
+            }
+
+            let isDone   = i < currentStep
+            let isActive = i == currentStep && !isRetrying
+
+            let (bullet, bulletColor): (String, NSColor)
+            if isDone {
+                (bullet, bulletColor) = ("✓", doneColor)
+            } else if isActive {
+                (bullet, bulletColor) = (connectingPhase ? "›" : "»", activeColor)
+            } else {
+                (bullet, bulletColor) = ("○", dimColor)
+            }
+
+            result.append(NSAttributedString(string: "  \(bullet)  ",
+                attributes: [.font: smallFont, .foregroundColor: bulletColor]))
+
+            let labelSuffix = isActive ? "  \(elapsedStr)" : ""
+            result.append(NSAttributedString(string: step.label + labelSuffix,
+                attributes: [
+                    .font: isActive ? activeFont : smallFont,
+                    .foregroundColor: isActive ? activeColor : (isDone ? doneColor : dimColor),
+                ]))
+        }
+
+        if isRetrying {
+            result.append(NSAttributedString(string: "\n  ↺  Retrying…",
+                attributes: [.font: smallFont, .foregroundColor: retryColor]))
+        }
+
+        stepsItem.attributedTitle = result
+    }
+
+    // MARK: - Actions
 
     @objc private func toggleConnection() {
         switch statusManager.status.state {
