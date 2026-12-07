@@ -154,10 +154,11 @@ class MenuController: NSObject, NSMenuDelegate {
         let elapsed = connectingStartTime.map { -$0.timeIntervalSinceNow } ?? 0
 
         // Steps and the elapsed-time threshold at which we advance to that step.
+        // Thresholds based on observed log data: total connect time is 11–18s.
         let steps: [(label: String, after: TimeInterval)] = [
-            ("Contacting server",      0),
-            ("Negotiating keys",       8),
-            ("Bringing up interface", 20),
+            ("Key exchange",       0),
+            ("Server provisioning", 5),
+            ("Interface up",       12),
         ]
 
         var currentStep = 0
@@ -190,7 +191,7 @@ class MenuController: NSObject, NSMenuDelegate {
             if isDone {
                 (bullet, bulletColor) = ("✓", doneColor)
             } else if isActive {
-                (bullet, bulletColor) = (connectingPhase ? "›" : "»", activeColor)
+                (bullet, bulletColor) = ("›", activeColor)
             } else {
                 (bullet, bulletColor) = ("○", dimColor)
             }
