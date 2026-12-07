@@ -130,13 +130,17 @@ class MenuController: NSObject, NSMenuDelegate {
 
     private func startConnectingAnimation() {
         connectingPhase = false
-        connectingTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+        // Schedule on .common so the timer fires even while the menu is open
+        // (NSMenu puts the run loop in .eventTracking mode, which skips .default timers).
+        let t = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.connectingPhase.toggle()
             let alpha: CGFloat = self.connectingPhase ? 1.0 : 0.35
             self.statusItem.button?.image = StatusIcon.image(for: .connecting, alpha: alpha)
             self.updateConnectingSteps(isRetrying: self.statusManager.status.rawState == "retrying")
         }
+        RunLoop.main.add(t, forMode: .common)
+        connectingTimer = t
     }
 
     private func stopConnectingAnimation() {
